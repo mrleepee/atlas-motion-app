@@ -1,0 +1,2 @@
+package dev.three2four.atlas;
+public class GateTest {public static void main(String[] args){MotionGate m=new MotionGate();assert !m.active(0);m.trigger(1000);assert m.active(75999);assert !m.active(76000);m.trigger(50000);assert m.active(110000);assert !m.active(125000);assert !MotionGate.walking(1); assert !MotionGate.walking(Double.NaN);assert MotionGate.walking(MotionGate.amplitude(1,1,1));assert !MotionGate.speed(1,.5);assert MotionGate.speed(10,1);assert !MotionGate.speed(5,-1);System.out.println("Motion gate tests passed.");}}
