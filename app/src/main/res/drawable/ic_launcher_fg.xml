@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.8" android:scaleY="0.8">
+    <!-- Route from a start point to a location pin; content kept inside the 66dp safe zone. -->
+    <path android:strokeColor="#4FD1C5" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M34,74 C42,58 52,70 58,56 S68,42 74,36" />
+    <path android:fillColor="#E8F1F8" android:pathData="M29,74 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0z" />
+    <path android:fillColor="#F6B73C" android:fillType="evenOdd" android:pathData="M74,22 c-6.6,0 -12,5.4 -12,12 c0,8.4 12,20 12,20 s12,-11.6 12,-20 c0,-6.6 -5.4,-12 -12,-12z M74,29 a5,5 0 1,1 0,10 a5,5 0 1,1 0,-10z" />
+    </group>
+</vector>
