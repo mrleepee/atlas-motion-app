@@ -18,9 +18,11 @@ final class TrackMap extends View {
  private final float d;
  private final Paint bg=new Paint(),grid=new Paint(),line=new Paint(Paint.ANTI_ALIAS_FLAG),dot=new Paint(Paint.ANTI_ALIAS_FLAG),
   ring=new Paint(Paint.ANTI_ALIAS_FLAG),hollow=new Paint(Paint.ANTI_ALIAS_FLAG),text=new Paint(Paint.ANTI_ALIAS_FLAG),label=new Paint(Paint.ANTI_ALIAS_FLAG),
-  halo=new Paint(Paint.ANTI_ALIAS_FLAG),mark=new Paint(Paint.ANTI_ALIAS_FLAG),trip=new Paint(Paint.ANTI_ALIAS_FLAG),edge=new Paint(Paint.ANTI_ALIAS_FLAG),bar=new Paint(Paint.ANTI_ALIAS_FLAG),town=new Paint(Paint.ANTI_ALIAS_FLAG);
+  halo=new Paint(Paint.ANTI_ALIAS_FLAG),mark=new Paint(Paint.ANTI_ALIAS_FLAG),trip=new Paint(Paint.ANTI_ALIAS_FLAG),tripEdge=new Paint(Paint.ANTI_ALIAS_FLAG),edge=new Paint(Paint.ANTI_ALIAS_FLAG),bar=new Paint(Paint.ANTI_ALIAS_FLAG),town=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Paint[] base=new Paint[Basemap.CLASSES]; private final Path[] basePath=new Path[Basemap.CLASSES];
  private final Path path=new Path(),arrow=new Path(); private final ArrayList<RectF> taken=new ArrayList<>(); private final Rect tb=new Rect();
+ private final ArrayList<Tag> tags=new ArrayList<>(); private int reserved; // airport codes, placed before town names
+ private static final class Tag{final String code;final float px,py,tx,ty;Tag(String code,float px,float py,float tx,float ty){this.code=code;this.px=px;this.py=py;this.tx=tx;this.ty=ty;}}
  private final ScaleGestureDetector pinch; private final GestureDetector pan;
 
  TrackMap(Context c){super(c);d=getResources().getDisplayMetrics().density;
@@ -31,6 +33,7 @@ final class TrackMap extends View {
   bar.setColor(0xffe6f4f1);bar.setStrokeWidth(2*d);mark.setColor(0xffe6f4f1);town.setColor(0xffcfdedb);
   label.setColor(0xffcfdedb);label.setTextSize(11*d);halo.set(label);halo.setColor(0xcc132a2d);halo.setStyle(Paint.Style.STROKE);halo.setStrokeWidth(3*d);
   trip.setStyle(Paint.Style.STROKE);trip.setStrokeWidth(2.4f*d);trip.setStrokeCap(Paint.Cap.ROUND);trip.setPathEffect(new DashPathEffect(new float[]{7*d,6*d},0));
+  tripEdge.set(trip);tripEdge.setColor(0xcc132a2d);tripEdge.setStrokeWidth(5*d);
   int[] colour={0xff6f9a94,0xffb5916a,0x556f9a94,0xff3d7fa3,0xaa3d7fa3,0xffc9a25e,0x88a48a5c};float[] width={1.3f,1.1f,0.8f,1f,0.9f,1.4f,1f};
   for(int i=0;i<base.length;i++){Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setStyle(Paint.Style.STROKE);p.setColor(colour[i]);p.setStrokeWidth(width[i]*d);p.setStrokeJoin(Paint.Join.ROUND);base[i]=p;basePath[i]=new Path();}
   base[Basemap.BORDER].setPathEffect(new DashPathEffect(new float[]{5*d,3*d},0));
@@ -120,20 +123,38 @@ final class TrackMap extends View {
   int[] order={Basemap.STATE,Basemap.RIVER,Basemap.LAKE,Basemap.MINOR_ROAD,Basemap.ROAD,Basemap.BORDER,Basemap.COAST};
   for(int cls:order)c.drawPath(basePath[cls],base[cls]);
   // Town names: bigger places first, skipping any label that would overlap one already drawn.
-  int maxRank=mpp>20000?0:mpp>8000?2:mpp>3000?4:mpp>1200?6:mpp>400?8:11;taken.clear();int shown=0;
+  int maxRank=mpp>20000?0:mpp>8000?2:mpp>3000?4:mpp>1200?6:mpp>400?8:11;int shown=0;
   for(int i=0;i<b.names.length&&shown<60;i++){if(b.rank[i]>maxRank)break;
    float px=sx(b.plon[i]/1e4),py=sy(b.plat[i]/1e4);if(px<0||py<0||px>w||py>h)continue;
    String s=b.names[i];label.getTextBounds(s,0,s.length(),tb);RectF r=new RectF(px+4*d,py-tb.height()-2*d,px+6*d+tb.width(),py+3*d);
-   boolean clash=false;for(RectF t:taken)if(RectF.intersects(t,r)){clash=true;break;}if(clash)continue;
-   taken.add(r);c.drawCircle(px,py,2*d,town);c.drawText(s,px+5*d,py,halo);c.drawText(s,px+5*d,py,label);shown++;}}
+   float tx=px+5*d;
+   if(clash(r,0,reserved)){ // an airport code is in the way: write the name on the other side of the dot
+    r.offset(-10*d-tb.width(),0);tx-=10*d+tb.width();if(r.left<0||covered(px,py))continue;}
+   if(clash(r,0,taken.size()))continue;
+   taken.add(r);c.drawCircle(px,py,2*d,town);c.drawText(s,tx,py,halo);c.drawText(s,tx,py,label);shown++;}}
+ private boolean clash(RectF r,int from,int to){for(int i=from;i<to;i++)if(RectF.intersects(taken.get(i),r))return true;return false;}
+ private boolean covered(float x,float y){for(int i=0;i<reserved;i++)if(taken.get(i).contains(x,y))return true;return false;}
+
+ /** Picks a free spot around each airport for its code, and keeps town names out of it. */
+ private void placeCodes(int w,int h){taken.clear();tags.clear();
+  for(Journey j:journeys)if(Journey.FLIGHT.equals(j.mode)){placeCode(j.lat1,j.lon1,j.fromCode,w,h);placeCode(j.lat2,j.lon2,j.toCode,w,h);}
+  reserved=taken.size();}
+ private void placeCode(double lat,double lon,String code,int w,int h){float px=sx(lon),py=sy(lat);if(px<0||py<0||px>w||py>h)return;
+  for(Tag t:tags)if(t.code.equals(code))return;
+  label.getTextBounds(code,0,code.length(),tb);float wide=tb.width(),high=tb.height();
+  for(int i=0;i<4;i++){float tx=i<2?px+6*d:px-6*d-wide,ty=i%2==0?py+13*d:py-6*d;RectF r=new RectF(tx-2*d,ty-high-2*d,tx+wide+2*d,ty+3*d);
+   if(r.left<0||r.top<0||r.right>w||r.bottom>h||clash(r,0,taken.size()))continue;
+   taken.add(r);taken.add(new RectF(px-4*d,py-4*d,px+4*d,py+4*d));tags.add(new Tag(code,px,py,tx,ty));return;}
+  tags.add(new Tag("",px,py,px,py));} // no room for the code: the dot alone
 
  protected void onDraw(Canvas c){int w=getWidth(),h=getHeight();c.drawRect(0,0,w,h,bg);
   if(!hasData){text.setTextSize(14*d);text.setColor(0xffa7bfbb);c.drawText("No GPS fixes in this period",16*d,h/2f,text);text.setTextSize(12*d);text.setColor(0xffe6f4f1);return;}
   double step=niceStep(90*d/scale);float g=(float)(step*scale);
-  Basemap b=Basemap.get();
+  placeCodes(w,h);Basemap b=Basemap.get();
   if(b!=null)drawBase(c,b,w,h);
   else if(g>6){float gx=((offX%g)+g)%g,gy=((offY%g)+g)%g;for(float v=gx;v<w;v+=g)c.drawLine(v,0,v,h,grid);for(float v=gy;v<h;v+=g)c.drawLine(0,v,w,v,grid);}
-  for(Journey j:journeys)drawJourney(c,j,w);
+  for(Journey j:journeys)drawJourney(c,j);
+  mark.setColor(0xffd9b3ff);for(Tag t:tags){c.drawCircle(t.px,t.py,3.5f*d,mark);c.drawText(t.code,t.tx,t.ty,halo);c.drawText(t.code,t.tx,t.ty,label);}mark.setColor(0xffe6f4f1);
   for(Fix f:poor)c.drawCircle(sx(f.lon),sy(f.lat),3*d,hollow);
   boolean many=goodCount>3000;
   if(!many)for(ArrayList<Fix> s:segments)for(Fix f:s){float r=(float)(f.acc*scale);if(r>4*d&&r<Math.max(w,h))c.drawCircle(sx(f.lon),sy(f.lat),r,ring);}
@@ -152,10 +173,8 @@ final class TrackMap extends View {
   text.setTextAlign(Paint.Align.CENTER);c.drawText("N",nx,ny+28*d,text);text.setTextAlign(Paint.Align.LEFT);
   if(b!=null){label.setTextSize(9*d);label.setTextAlign(Paint.Align.RIGHT);c.drawText("Natural Earth",w-6*d,h-6*d,label);label.setTextAlign(Paint.Align.LEFT);label.setTextSize(11*d);}}
  /** Dashed, because it is an estimate: a great circle between airports for a flight, a straight line for the rest. */
- private void drawJourney(Canvas c,Journey j,int w){boolean flight=Journey.FLIGHT.equals(j.mode);trip.setColor(flight?0xffd9b3ff:0xffffca84);double[] p=j.path;path.reset();float lx=0;
+ private void drawJourney(Canvas c,Journey j){trip.setColor(Journey.FLIGHT.equals(j.mode)?0xffd9b3ff:0xffff7f9f);double[] p=j.path;path.reset();float lx=0;
   for(int i=0;i<p.length;i+=2){float px=sx(p[i+1]),py=sy(p[i]);if(i==0||Math.abs(px-lx)>180*kx*scale)path.moveTo(px,py);else path.lineTo(px,py);lx=px;} // no line across the date line
-  c.drawPath(path,trip);if(!flight)return;
-  mark.setColor(0xffd9b3ff);airport(c,j.lat1,j.lon1,j.fromCode);airport(c,j.lat2,j.lon2,j.toCode);mark.setColor(0xffe6f4f1);}
- private void airport(Canvas c,double lat,double lon,String code){float px=sx(lon),py=sy(lat);c.drawCircle(px,py,3.5f*d,mark);c.drawText(code,px+6*d,py+13*d,halo);c.drawText(code,px+6*d,py+13*d,label);}
+  c.drawPath(path,tripEdge);c.drawPath(path,trip);}
  private void marker(Canvas c,Fix f,int color){mark.setColor(color);float px=sx(f.lon),py=sy(f.lat);c.drawCircle(px,py,6*d,mark);c.drawCircle(px,py,6*d,edge);mark.setColor(0xffe6f4f1);}
 }

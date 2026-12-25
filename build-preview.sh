@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 src=app/src/main; out="${ATLAS_OUT:-build/preview}"; mkdir -p "$out"/{classes,dex,tests,generated}
 "$BUILD_TOOLS/aapt2" compile --dir "$src/res" -o "$out/resources.zip"
 sed 's/<manifest /<manifest package="dev.three2four.atlas" /' "$src/AndroidManifest.xml" > "$out/AndroidManifest.xml"
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$out/AndroidManifest.xml" --min-sdk-version 33 --target-sdk-version 35 --version-code 6 --version-name 0.1.5 --java "$out/generated" -o "$out/base.apk" "$out/resources.zip"
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$out/AndroidManifest.xml" --min-sdk-version 33 --target-sdk-version 35 --version-code 7 --version-name 0.1.6 --java "$out/generated" -o "$out/base.apk" "$out/resources.zip"
 java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -classpath "$ANDROID_JAR" -d "$out/classes" $(find "$src/java" "$out/generated" -name '*.java')
 java -m jdk.jartool/sun.tools.jar.Main cf "$out/classes.jar" -C "$out/classes" .
 "$BUILD_TOOLS/d8" --min-api 33 --lib "$ANDROID_JAR" --output "$out/dex" "$out/classes.jar"
