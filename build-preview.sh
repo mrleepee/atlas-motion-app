@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 src=app/src/main; out="${ATLAS_OUT:-build/preview}"; mkdir -p "$out"/{classes,dex,tests,generated}
 "$BUILD_TOOLS/aapt2" compile --dir "$src/res" -o "$out/resources.zip"
 sed 's/<manifest /<manifest package="dev.three2four.atlas" /' "$src/AndroidManifest.xml" > "$out/AndroidManifest.xml"
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$out/AndroidManifest.xml" --min-sdk-version 33 --target-sdk-version 35 --version-code 2 --version-name 0.1.1 --java "$out/generated" -o "$out/base.apk" "$out/resources.zip"
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$out/AndroidManifest.xml" --min-sdk-version 33 --target-sdk-version 35 --version-code 7 --version-name 0.1.6 --java "$out/generated" -o "$out/base.apk" "$out/resources.zip"
 java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -classpath "$ANDROID_JAR" -d "$out/classes" $(find "$src/java" "$out/generated" -name '*.java')
 java -m jdk.jartool/sun.tools.jar.Main cf "$out/classes.jar" -C "$out/classes" .
 "$BUILD_TOOLS/d8" --min-api 33 --lib "$ANDROID_JAR" --output "$out/dex" "$out/classes.jar"
@@ -24,6 +24,7 @@ if [ ! -f "$key" ]; then keytool -genkeypair -storetype PKCS12 -alias preview -k
 "$BUILD_TOOLS/apksigner" sign --ks "$key" --ks-pass pass:atlas-preview --out "$out/AtlasMotion-preview.apk" "$out/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/AtlasMotion-preview.apk"
 "$BUILD_TOOLS/aapt" dump permissions "$out/AtlasMotion-preview.apk"
-java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -d "$out/tests" "$src/java/dev/three2four/atlas/MotionGate.java" tests/GateTest.java tools/ReadArchive.java tests/ArchiveTest.java
+java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -d "$out/tests" "$src/java/dev/three2four/atlas/"{MotionGate,Airports,Journeys}.java tests/GateTest.java tests/JourneysTest.java tools/ReadArchive.java tests/ArchiveTest.java
 java -ea -cp "$out/tests" dev.three2four.atlas.GateTest
 java -ea -cp "$out/tests" ArchiveTest
+java -ea -cp "$out/tests" dev.three2four.atlas.JourneysTest "$src/res/raw/airports.bin"

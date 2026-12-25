@@ -89,9 +89,9 @@ public final class Recorder extends Service implements SensorEventListener,Locat
  Handler keep=h;if(keep!=null){keep.removeCallbacksAndMessages(null);keep.post(()->{
    try{lm.removeUpdates(this);}catch(RuntimeException ignored){}
    try{sm.unregisterListener(this);if(trigger!=null)sm.cancelTriggerSensor(tl,trigger);}catch(RuntimeException ignored){}
-   try{Journal j=Journal.get(this); synchronized(j){java.util.ArrayList<JSONObject> previous=j.latest(1);
+   try{Journal j=Journal.get(this); synchronized(j){JSONObject previous=j.latestRecorded();
      // Never recreate erased history or append metadata to a newer session.
-     if(!previous.isEmpty()&&run.equals(previous.get(0).optString("session"))){
+     if(previous!=null&&run.equals(previous.optString("session"))){
        if(gps)j.add(record("motionInterrupted").put("noGpsFix",motionWithoutFix)
           .put("durationMs",Math.max(0,SystemClock.elapsedRealtime()-burstStart)).put("reason",terminalReason));
        j.add(record("sessionEnd").put("reason",terminalReason));revision++;
