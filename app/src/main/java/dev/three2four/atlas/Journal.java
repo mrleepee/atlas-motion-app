@@ -8,7 +8,8 @@ final class Journal extends SQLiteOpenHelper {
  public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE entry(id INTEGER PRIMARY KEY, day INTEGER NOT NULL, envelope BLOB NOT NULL)");d.execSQL("CREATE INDEX retention ON entry(day)");}
  public void onUpgrade(SQLiteDatabase d,int old,int now){throw new IllegalStateException("Unsupported schema");}
  static final String ALIAS="dev.three2four.atlas.v1"; static final long DAY=86400000L;
- synchronized void expire(){getWritableDatabase().delete("entry","day < ?",new String[]{String.valueOf(System.currentTimeMillis()/DAY-29)});}
+ /** History is kept until the person deletes it (0.1.3; earlier builds kept 30 days). */
+ synchronized void expire(){}
  private SecretKey key(boolean create)throws Exception{KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);
  if(k.containsAlias(ALIAS))return (SecretKey)k.getKey(ALIAS,null);
  if(!create || count()>0)throw new KeyStoreException("Recovery key unavailable");
@@ -25,6 +26,9 @@ final class Journal extends SQLiteOpenHelper {
  if(env.length<28)throw new IOException("Incomplete record");Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,secret,new GCMParameterSpec(128,env,0,12));c.updateAAD(aad(day));return new JSONObject(new String(c.doFinal(env,12,env.length-12),StandardCharsets.UTF_8));}
  synchronized ArrayList<JSONObject> latest(int n)throws Exception{ArrayList<JSONObject> list=new ArrayList<>();expire();
  try(Cursor r=getReadableDatabase().rawQuery("SELECT day,envelope FROM entry ORDER BY id DESC LIMIT ?",new String[]{String.valueOf(n)})){SecretKey s=null;while(r.moveToNext()){if(s==null)s=key(false);list.add(open(s,r.getLong(0),r.getBlob(1)));}}return list;}
+ /** Every record with an id above afterId, oldest first, each tagged with its row id as "_id". */
+ synchronized ArrayList<JSONObject> after(long afterId)throws Exception{ArrayList<JSONObject> list=new ArrayList<>();
+ try(Cursor r=getReadableDatabase().rawQuery("SELECT id,day,envelope FROM entry WHERE id > ? ORDER BY id",new String[]{String.valueOf(afterId)})){SecretKey s=null;while(r.moveToNext()){if(s==null)s=key(false);list.add(open(s,r.getLong(1),r.getBlob(2)).put("_id",r.getLong(0)));}}return list;}
  synchronized void erase()throws Exception{KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);if(k.containsAlias(ALIAS))k.deleteEntry(ALIAS);getWritableDatabase().delete("entry",null,null);}
 /** ATLAS001 | 16-byte salt | 12-byte IV | AES-256-GCM ciphertext+tag; header is AAD. */
  synchronized void export(OutputStream dest,char[] pass)throws Exception{
