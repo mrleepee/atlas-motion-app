@@ -12,13 +12,13 @@ final class TrackMap extends View {
   Fix(long t,double lat,double lon,double acc,String session){this.t=t;this.lat=lat;this.lon=lon;this.acc=acc;this.session=session;}}
 
  final ArrayList<ArrayList<Fix>> segments=new ArrayList<>(); final ArrayList<Fix> poor=new ArrayList<>();
- double distanceM; int goodCount; long first,last;
+ final ArrayList<Journey> journeys=new ArrayList<>(); double distanceM; int goodCount; long first,last;
  private double lat0,lon0,kx=M_PER_DEG; private float minX,maxX,minY,maxY; private boolean hasData;
  private float scale=1,offX,offY; // pixels per metre; screen position of the origin
  private final float d;
  private final Paint bg=new Paint(),grid=new Paint(),line=new Paint(Paint.ANTI_ALIAS_FLAG),dot=new Paint(Paint.ANTI_ALIAS_FLAG),
   ring=new Paint(Paint.ANTI_ALIAS_FLAG),hollow=new Paint(Paint.ANTI_ALIAS_FLAG),text=new Paint(Paint.ANTI_ALIAS_FLAG),label=new Paint(Paint.ANTI_ALIAS_FLAG),
-  halo=new Paint(Paint.ANTI_ALIAS_FLAG),mark=new Paint(Paint.ANTI_ALIAS_FLAG),edge=new Paint(Paint.ANTI_ALIAS_FLAG),bar=new Paint(Paint.ANTI_ALIAS_FLAG),town=new Paint(Paint.ANTI_ALIAS_FLAG);
+  halo=new Paint(Paint.ANTI_ALIAS_FLAG),mark=new Paint(Paint.ANTI_ALIAS_FLAG),trip=new Paint(Paint.ANTI_ALIAS_FLAG),edge=new Paint(Paint.ANTI_ALIAS_FLAG),bar=new Paint(Paint.ANTI_ALIAS_FLAG),town=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Paint[] base=new Paint[Basemap.CLASSES]; private final Path[] basePath=new Path[Basemap.CLASSES];
  private final Path path=new Path(),arrow=new Path(); private final ArrayList<RectF> taken=new ArrayList<>(); private final Rect tb=new Rect();
  private final ScaleGestureDetector pinch; private final GestureDetector pan;
@@ -30,6 +30,7 @@ final class TrackMap extends View {
   text.setColor(0xffe6f4f1);text.setTextSize(12*d);edge.setColor(0xffe6f4f1);edge.setStyle(Paint.Style.STROKE);edge.setStrokeWidth(2*d);
   bar.setColor(0xffe6f4f1);bar.setStrokeWidth(2*d);mark.setColor(0xffe6f4f1);town.setColor(0xffcfdedb);
   label.setColor(0xffcfdedb);label.setTextSize(11*d);halo.set(label);halo.setColor(0xcc132a2d);halo.setStyle(Paint.Style.STROKE);halo.setStrokeWidth(3*d);
+  trip.setStyle(Paint.Style.STROKE);trip.setStrokeWidth(2.4f*d);trip.setStrokeCap(Paint.Cap.ROUND);trip.setPathEffect(new DashPathEffect(new float[]{7*d,6*d},0));
   int[] colour={0xff6f9a94,0xffb5916a,0x556f9a94,0xff3d7fa3,0xaa3d7fa3,0xffc9a25e,0x88a48a5c};float[] width={1.3f,1.1f,0.8f,1f,0.9f,1.4f,1f};
   for(int i=0;i<base.length;i++){Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setStyle(Paint.Style.STROKE);p.setColor(colour[i]);p.setStrokeWidth(width[i]*d);p.setStrokeJoin(Paint.Join.ROUND);base[i]=p;basePath[i]=new Path();}
   base[Basemap.BORDER].setPathEffect(new DashPathEffect(new float[]{5*d,3*d},0));
@@ -43,18 +44,18 @@ final class TrackMap extends View {
    public boolean onDoubleTap(MotionEvent e){fit();invalidate();return true;}});
   Basemap.load(c,this::postInvalidate);}
 
- /** Shows the fixes whose time falls in [from,to). Records may arrive in any order. */
- void show(List<JSONObject> records,long from,long to){
+ /** Shows the fixes whose time falls in [from,to), and journeys that overlap it. Records may arrive in any order. */
+ void show(List<JSONObject> records,List<Journey> trips,long from,long to){
   ArrayList<JSONObject> list=new ArrayList<>();for(JSONObject o:records){long t=o.optLong("timeMs");if(t>=from&&t<to)list.add(o);}
   list.sort((a,b)->Long.compare(a.optLong("timeMs"),b.optLong("timeMs")));
-  segments.clear();poor.clear();distanceM=0;goodCount=0;first=last=0;hasData=false;
+  segments.clear();poor.clear();journeys.clear();distanceM=0;goodCount=0;first=last=0;hasData=false;
   ArrayList<Fix> cur=null;Fix prev=null;
   for(JSONObject o:list){String k=o.optString("kind");
    if(!"fix".equals(k)){if(k.startsWith("session")||"motionStart".equals(k)||"motionEnd".equals(k)||"motionInterrupted".equals(k))cur=null;continue;}
    double lat=o.optDouble("lat"),lon=o.optDouble("lon");if(!Double.isFinite(lat)||!Double.isFinite(lon))continue;
    Fix f=new Fix(o.optLong("timeMs"),lat,lon,o.optDouble("accuracyM",999),o.optString("session"));
    if(first==0)first=f.t;last=f.t;
-   if(!hasData){lat0=lat;lon0=lon;kx=M_PER_DEG*Math.cos(Math.toRadians(lat0));hasData=true;}
+   if(!hasData)origin(lat,lon);
    if(!(f.acc<=MAX_ACC)){poor.add(f);continue;}
    if(cur==null||prev==null||f.t-prev.t>GAP_MS||!f.session.equals(prev.session)){cur=new ArrayList<>();segments.add(cur);}
    else distanceM+=metres(prev,f);
@@ -62,12 +63,15 @@ final class TrackMap extends View {
   // Frame the good fixes; fall back to the poor ones when there is nothing better.
   boolean any=false;for(ArrayList<Fix> s:segments)for(Fix f:s)any=include(f,any);
   if(!any)for(Fix f:poor)any=include(f,any);
+  for(Journey j:trips){if(j.arriveMs<from||j.departMs>=to)continue;if(!hasData)origin(j.lat1,j.lon1);journeys.add(j);for(int i=0;i<j.path.length;i+=2)any=include(j.path[i],j.path[i+1],any);}
   if(!any){minX=maxX=minY=maxY=0;}
   fit();
   setContentDescription(goodCount==0?"Map: no GPS fixes in this period":"Map of "+goodCount+" GPS fixes, "+Math.round(distanceM)+" metres");
   invalidate();}
 
- private boolean include(Fix f,boolean any){float x=x(f.lon),y=y(f.lat);
+ private void origin(double lat,double lon){lat0=lat;lon0=lon;kx=M_PER_DEG*Math.cos(Math.toRadians(lat0));hasData=true;}
+ private boolean include(Fix f,boolean any){return include(f.lat,f.lon,any);}
+ private boolean include(double lat,double lon,boolean any){float x=x(lon),y=y(lat);
   if(!any){minX=maxX=x;minY=maxY=y;}else{minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}return true;}
  static double metres(Fix a,Fix b){double p1=Math.toRadians(a.lat),p2=Math.toRadians(b.lat),dp=p2-p1,dl=Math.toRadians(b.lon-a.lon);
   double h=Math.sin(dp/2)*Math.sin(dp/2)+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)*Math.sin(dl/2);return 2*6371008.8*Math.asin(Math.min(1,Math.sqrt(h)));}
@@ -129,6 +133,7 @@ final class TrackMap extends View {
   Basemap b=Basemap.get();
   if(b!=null)drawBase(c,b,w,h);
   else if(g>6){float gx=((offX%g)+g)%g,gy=((offY%g)+g)%g;for(float v=gx;v<w;v+=g)c.drawLine(v,0,v,h,grid);for(float v=gy;v<h;v+=g)c.drawLine(0,v,w,v,grid);}
+  for(Journey j:journeys)drawJourney(c,j,w);
   for(Fix f:poor)c.drawCircle(sx(f.lon),sy(f.lat),3*d,hollow);
   boolean many=goodCount>3000;
   if(!many)for(ArrayList<Fix> s:segments)for(Fix f:s){float r=(float)(f.acc*scale);if(r>4*d&&r<Math.max(w,h))c.drawCircle(sx(f.lon),sy(f.lat),r,ring);}
@@ -146,5 +151,11 @@ final class TrackMap extends View {
   float nx=w-20*d,ny=16*d;arrow.reset();arrow.moveTo(nx,ny);arrow.lineTo(nx-6*d,ny+14*d);arrow.lineTo(nx+6*d,ny+14*d);arrow.close();c.drawPath(arrow,mark);
   text.setTextAlign(Paint.Align.CENTER);c.drawText("N",nx,ny+28*d,text);text.setTextAlign(Paint.Align.LEFT);
   if(b!=null){label.setTextSize(9*d);label.setTextAlign(Paint.Align.RIGHT);c.drawText("Natural Earth",w-6*d,h-6*d,label);label.setTextAlign(Paint.Align.LEFT);label.setTextSize(11*d);}}
+ /** Dashed, because it is an estimate: a great circle between airports for a flight, a straight line for the rest. */
+ private void drawJourney(Canvas c,Journey j,int w){boolean flight=Journey.FLIGHT.equals(j.mode);trip.setColor(flight?0xffd9b3ff:0xffffca84);double[] p=j.path;path.reset();float lx=0;
+  for(int i=0;i<p.length;i+=2){float px=sx(p[i+1]),py=sy(p[i]);if(i==0||Math.abs(px-lx)>180*kx*scale)path.moveTo(px,py);else path.lineTo(px,py);lx=px;} // no line across the date line
+  c.drawPath(path,trip);if(!flight)return;
+  mark.setColor(0xffd9b3ff);airport(c,j.lat1,j.lon1,j.fromCode);airport(c,j.lat2,j.lon2,j.toCode);mark.setColor(0xffe6f4f1);}
+ private void airport(Canvas c,double lat,double lon,String code){float px=sx(lon),py=sy(lat);c.drawCircle(px,py,3.5f*d,mark);c.drawText(code,px+6*d,py+13*d,halo);c.drawText(code,px+6*d,py+13*d,label);}
  private void marker(Canvas c,Fix f,int color){mark.setColor(color);float px=sx(f.lon),py=sy(f.lat);c.drawCircle(px,py,6*d,mark);c.drawCircle(px,py,6*d,edge);mark.setColor(0xffe6f4f1);}
 }

@@ -38,6 +38,10 @@ final class Basemap {
   int np=(int)uv(in);String[] names=new String[np];int[] rank=new int[np],plat=new int[np],plon=new int[np];
   for(int i=0;i<np;i++){rank[i]=in.readUnsignedByte();byte[] nb=new byte[(int)uv(in)];in.readFully(nb);names[i]=new String(nb,java.nio.charset.StandardCharsets.UTF_8);plat[i]=zz(uv(in));plon[i]=zz(uv(in));}
   return new Basemap(cls,pts,box,names,rank,plat,plon);}
+ /** The closest mapped town within 100 km, or null. */
+ String nearestTown(double lat,double lon){String best=null;double limit=100000;
+  for(int i=0;i<names.length;i++){if(Math.abs(plat[i]/1e4-lat)>1)continue;double m=Journeys.metres(lat,lon,plat[i]/1e4,plon[i]/1e4);if(m<limit){limit=m;best=names[i];}}
+  return best;}
  private static long uv(DataInputStream in)throws IOException{long v=0;int s=0;while(true){int b=in.readUnsignedByte();v|=(long)(b&0x7f)<<s;if((b&0x80)==0)return v;s+=7;}}
  private static int zz(long v){return (int)((v>>>1)^-(v&1));}
 }

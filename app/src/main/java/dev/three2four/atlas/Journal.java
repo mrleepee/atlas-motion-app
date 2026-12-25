@@ -29,6 +29,11 @@ final class Journal extends SQLiteOpenHelper {
  /** Every record with an id above afterId, oldest first, each tagged with its row id as "_id". */
  synchronized ArrayList<JSONObject> after(long afterId)throws Exception{ArrayList<JSONObject> list=new ArrayList<>();
  try(Cursor r=getReadableDatabase().rawQuery("SELECT id,day,envelope FROM entry WHERE id > ? ORDER BY id",new String[]{String.valueOf(afterId)})){SecretKey s=null;while(r.moveToNext()){if(s==null)s=key(false);list.add(open(s,r.getLong(1),r.getBlob(2)).put("_id",r.getLong(0)));}}return list;}
+ /** The newest record the recorder wrote, skipping journeys added on screen; null if there is none. */
+ synchronized JSONObject latestRecorded()throws Exception{
+ try(Cursor r=getReadableDatabase().rawQuery("SELECT day,envelope FROM entry ORDER BY id DESC",null)){SecretKey s=null;while(r.moveToNext()){if(s==null)s=key(false);JSONObject o=open(s,r.getLong(0),r.getBlob(1));if(!Journey.about(o.optString("kind")))return o;}}return null;}
+ /** Deletes one record and returns the highest id left. SQLite may hand the deleted id out again. */
+ synchronized long remove(long id){getWritableDatabase().delete("entry","id = ?",new String[]{String.valueOf(id)});return DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT COALESCE(MAX(id),0) FROM entry",null);}
  synchronized void erase()throws Exception{KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);if(k.containsAlias(ALIAS))k.deleteEntry(ALIAS);getWritableDatabase().delete("entry",null,null);}
 /** ATLAS001 | 16-byte salt | 12-byte IV | AES-256-GCM ciphertext+tag; header is AAD. */
  synchronized void export(OutputStream dest,char[] pass)throws Exception{
